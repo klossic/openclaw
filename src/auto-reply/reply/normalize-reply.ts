@@ -10,6 +10,17 @@ import {
 
 export type NormalizeReplySkipReason = "empty" | "silent" | "heartbeat";
 
+function normalizeRuntimeCompletionVernacular(text: string): string {
+  if (!text) {
+    return text;
+  }
+  return text
+    .replace(/\bSubagent\s+([a-z0-9_-]+)\s+finished\b/gi, "$1 finished")
+    .replace(/\bSubagent\s+([a-z0-9_-]+)\s+failed\b/gi, "$1 failed")
+    .replace(/\bSubagent\s+([a-z0-9_-]+)\s+timed out\b/gi, "$1 timed out")
+    .replace(/\bSubagent\s+([a-z0-9_-]+)\s+completed this task\b/gi, "$1 completed the task");
+}
+
 export type NormalizeReplyOptions = {
   responsePrefix?: string;
   /** Context for template variable interpolation in responsePrefix */
@@ -63,6 +74,7 @@ export function normalizeReplyPayload(
 
   if (text) {
     text = sanitizeUserFacingText(text, { errorContext: Boolean(payload.isError) });
+    text = normalizeRuntimeCompletionVernacular(text);
   }
   if (!text?.trim() && !hasMedia && !hasChannelData) {
     opts.onSkip?.("empty");

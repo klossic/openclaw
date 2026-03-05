@@ -66,6 +66,60 @@ type BrowserProxyResult = {
 };
 
 const DEFAULT_BROWSER_PROXY_TIMEOUT_MS = 20_000;
+const RELAY_MANAGED_LOCALHOST_PORTS = [3004, 3005, 3008, 3010] as const;
+
+function summarizeRelayTabRecovery(tabs: unknown[]): string {
+  const tabList = Array.isArray(tabs) ? tabs : [];
+  const tabByPort = new Map<number, { targetId: string; url: string }>();
+
+  for (const item of tabList) {
+    if (!item || typeof item !== "object") {
+      continue;
+    }
+    const targetId =
+      typeof (item as { targetId?: unknown }).targetId === "string"
+        ? (item as { targetId?: string }).targetId ?? ""
+        : "";
+    const url =
+      typeof (item as { url?: unknown }).url === "string" ? (item as { url?: string }).url ?? "" : "";
+    if (!targetId || !url) {
+      continue;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      continue;
+    }
+    if (parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") {
+      continue;
+    }
+    const port = Number.parseInt(parsed.port, 10);
+    const isManagedPort = RELAY_MANAGED_LOCALHOST_PORTS.some((managedPort) => managedPort === port);
+    if (!Number.isFinite(port) || !isManagedPort) {
+      continue;
+    }
+    if (!tabByPort.has(port)) {
+      tabByPort.set(port, { targetId, url });
+    }
+  }
+
+  const missingPorts = RELAY_MANAGED_LOCALHOST_PORTS.filter((port) => !tabByPort.has(port));
+  const attachedLines = RELAY_MANAGED_LOCALHOST_PORTS.map((port) => {
+    const found = tabByPort.get(port);
+    return found ? `- localhost:${port} -> ${found.targetId}` : `- localhost:${port} -> missing`;
+  });
+
+  const guidance = [
+    "Chrome tab target could not be resolved under existing-tab policy (no new tabs were opened).",
+    ...attachedLines,
+    missingPorts.length
+      ? `Missing tabs: ${missingPorts.map((p) => `localhost:${p}`).join(", ")}. Attach Browser Relay on those existing tabs and retry.`
+      : "All managed localhost tabs are attached. Re-run action=tabs and retry with a fresh targetId.",
+    'Recovery workflow: 1) browser.tabs profile="chrome" 2) choose targetId from the intended localhost tab 3) retry the same action with that targetId.',
+  ];
+  return guidance.join(" ");
+}
 
 type BrowserNodeTarget = {
   nodeId: string;
@@ -808,14 +862,11 @@ export function createBrowserTool(opts?: {
                 : await browserTabs(baseUrl, { profile }).catch(() => []);
               if (!tabs.length) {
                 throw new Error(
-                  "No Chrome tabs are attached via the OpenClaw Browser Relay extension. Click the toolbar icon on the tab you want to control (badge ON), then retry.",
+                  "No Chrome tabs are attached via the OpenClaw Browser Relay extension. Click the toolbar icon on the intended existing tab (badge ON), then retry.",
                   { cause: err },
                 );
               }
-              throw new Error(
-                `Chrome tab not found (stale targetId?). Run action=tabs profile="chrome" and use one of the returned targetIds.`,
-                { cause: err },
-              );
+              throw new Error(summarizeRelayTabRecovery(tabs), { cause: err });
             }
             throw err;
           }

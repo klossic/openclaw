@@ -359,7 +359,7 @@ function createProfileContext(
       if (profile.driver === "extension") {
         throw new Error(
           `tab not found (no attached Chrome tabs for profile "${profile.name}"). ` +
-            "Click the OpenClaw Browser Relay toolbar icon on the tab you want to control (badge ON).",
+            "Click the OpenClaw Browser Relay toolbar icon on the intended existing tab (badge ON), especially localhost:3004/3005/3008/3010 when running local apps.",
         );
       }
       await openTab("about:blank");
